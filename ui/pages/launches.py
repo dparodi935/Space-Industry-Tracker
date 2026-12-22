@@ -26,6 +26,7 @@ from ui.components.launch_modal import (
     format_launch_timing,
     status_badge_color,
 )
+from ui.components.reader_state import reader_state
 from ui.components.source_badge import render_source_logo
 from ui.layout import build_layout
 
@@ -243,10 +244,14 @@ def register_launches_page(register_route: bool = True) -> Any:
 
         def _toggle_filters_panel() -> None:
             state["filters_open"] = not state["filters_open"]
+            if state["filters_open"] and not state.get("_filters_loaded"):
+                _refresh_filter_options(state.get("_last_launches") or [])
+                state["_filters_loaded"] = True
             filters_panel.set_visibility(state["filters_open"])
 
         def _set_window(val: str) -> None:
             state["window"] = val
+            state["visible_limit"] = 20
             render_launches()
 
         def _update_view_buttons() -> None:
@@ -331,8 +336,9 @@ def register_launches_page(register_route: bool = True) -> Any:
                     )
                     with (
                         ui.row()
+                        .props('tabindex="0" role="button"')
                         .classes(
-                            f"w-full items-center gap-3 px-3 py-2 border-b border-gray-700/20 "
+                            f"kb-focusable w-full items-center gap-3 px-3 py-2 border-b border-gray-700/20 "
                             f"{row_hl} cursor-pointer flex-nowrap"
                         )
                         .on("click", lambda _, l=launch: launch_modal.open(l, render_launches))
@@ -423,8 +429,8 @@ def register_launches_page(register_route: bool = True) -> Any:
                                     f'title="{"Unstar" if is_starred else "Star / Highlight"}"'
                                 )
 
-                        ui.label(launch["name"]).classes(
-                            "text-base font-bold leading-snug cursor-pointer hover:text-sky-400"
+                        ui.label(launch["name"]).props('tabindex="0" role="button"').classes(
+                            "kb-focusable text-base font-bold leading-snug cursor-pointer hover:text-sky-400"
                         ).on("click", lambda _, l=launch: launch_modal.open(l, render_launches))
 
                         vehicle = (launch.get("vehicle_name") or "").strip()
@@ -765,7 +771,10 @@ def register_launches_page(register_route: bool = True) -> Any:
             else:
                 all_launches = list_upcoming_launches(limit=60)
 
-            _refresh_filter_options(all_launches)
+            state["_last_launches"] = all_launches
+            if state["filters_open"]:
+                _refresh_filter_options(all_launches)
+                state["_filters_loaded"] = True
 
             filtered: list[tuple[dict[str, Any], str, str, str]] = []
             sel_countries = set(state["countries"])
@@ -809,10 +818,32 @@ def register_launches_page(register_route: bool = True) -> Any:
                         )
                         ui.label(msg).classes("text-base")
                     return
+                vis_limit = int(state.get("visible_limit") or 20)
+                shown = filtered[:vis_limit]
+                remaining = len(filtered) - len(shown)
                 if state["view_mode"] == "table":
-                    _render_table_view(filtered)
+                    _render_table_view(shown)
                 else:
-                    _render_cards_view(filtered)
+                    _render_cards_view(shown)
+                if remaining > 0:
+                    step_n = min(20, remaining)
+                    with ui.row().classes("w-full items-center justify-center gap-2 pt-2"):
+                        ui.button(
+                            f"Show more (+{step_n})",
+                            icon="expand_more",
+                            on_click=lambda: (
+                                state.update({"visible_limit": vis_limit + 20}),
+                                render_launches(),
+                            ),
+                        ).props("outline dense no-caps color=sky")
+                        if remaining > step_n:
+                            ui.button(
+                                f"Show all ({len(filtered)})",
+                                on_click=lambda: (
+                                    state.update({"visible_limit": len(filtered)}),
+                                    render_launches(),
+                                ),
+                            ).props("flat dense no-caps color=grey-4")
 
         async def _sync() -> None:
             sync_btn.disable()
@@ -831,7 +862,7 @@ def register_launches_page(register_route: bool = True) -> Any:
                 sync_btn.enable()
 
         def _tick_launch_countdowns() -> None:
-            if state["window"] == "history" or not launch_cd_refs:
+            if reader_state.current_route != "/launches" or state["window"] == "history" or not launch_cd_refs:
                 return
             for cd_lbl, net_iso, st_name, prev_bucket in list(launch_cd_refs):
                 _, new_cd, new_bucket = format_launch_timing(net_iso, st_name)
@@ -844,6 +875,14 @@ def register_launches_page(register_route: bool = True) -> Any:
         _update_view_buttons()
         render_launches()
         ui.timer(15.0, _tick_launch_countdowns)
+
+        def _on_activate() -> None:
+            if reader_state.consume_dirty("/launches"):
+                render_launches()
+            else:
+                _tick_launch_countdowns()
+
+        return _on_activate
 
     if register_route:
         ui.page("/launches")(launches_page)

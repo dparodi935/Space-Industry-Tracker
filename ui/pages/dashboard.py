@@ -26,6 +26,7 @@ from ui.components.article_reader import (
 from ui.components.launch_modal import (
     LaunchDetailsModal,
     format_launch_timing,
+    get_local_timezone_display,
     status_badge_color,
 )
 from ui.components.reader_state import reader_state
@@ -100,15 +101,26 @@ def register_dashboard_page(register_route: bool = True) -> Any:
         launch_modal = LaunchDetailsModal()
         reader_modal = ArticleReaderModal(quick_capture=quick_capture)
 
-        with ui.column().classes("w-full max-w-[1600px] mx-auto p-4 gap-4"):
+        with ui.column().classes(
+            "dashboard-viewport-lock w-full max-w-[1600px] mx-auto h-screen max-h-screen "
+            "overflow-hidden flex-nowrap p-3.5 gap-3"
+        ):
             # ---------------------------------------------------------------
             # 1. Nearest Launches — Physically Split: Next 24 Hours | Next 7 Days
             # ---------------------------------------------------------------
-            with ui.card().classes("w-full p-4 gap-3"):
+            with ui.card().classes("w-full shrink-0 p-3.5 gap-2"):
                 with ui.row().classes("w-full items-center justify-between gap-2"):
                     with ui.row().classes("items-center gap-2"):
                         ui.icon("rocket_launch", size="24px").classes("text-sky-400")
                         ui.label("Upcoming Launches").classes("text-lg font-bold")
+                        tz_badge_txt, tz_tip = get_local_timezone_display()
+                        with ui.row().classes(
+                            "items-center gap-1 px-2 py-0.5 rounded-full border border-white/10 "
+                            "bg-white/5 text-xs font-mono opacity-75 cursor-default"
+                        ):
+                            ui.icon("public", size="13px").classes("text-sky-400")
+                            ui.label(tz_badge_txt)
+                            ui.tooltip(tz_tip)
 
                     with ui.row().classes("items-center gap-1.5"):
                         sync_launches_btn = ui.button(icon="refresh").props(
@@ -167,9 +179,9 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 )
                 with (
                     ui.card()
-                    .props("flat")
+                    .props('flat tabindex="0" role="button"')
                     .classes(
-                        f"launch-inner-card min-w-[265px] max-w-[285px] shrink-0 p-3.5 border {accent_border} "
+                        f"kb-focusable launch-inner-card min-w-[265px] max-w-[285px] shrink-0 p-3.5 border {accent_border} "
                         "cursor-pointer hover:border-sky-400/65 transition-colors gap-1.5"
                     )
                     .on("click", lambda _, l=launch: launch_modal.open(l, render_nearest_launches))
@@ -270,10 +282,14 @@ def register_dashboard_page(register_route: bool = True) -> Any:
             # ---------------------------------------------------------------
             # 2. Side-by-Side Recent News (7/12) & Press Releases (5/12), each scrolling internally
             # ---------------------------------------------------------------
-            with ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-12 gap-4"):
+            with ui.element("div").classes(
+                "w-full flex-[1.15] min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-3"
+            ):
                 # --- Recent News Card (7/12) ---
-                with ui.card().classes("lg:col-span-7 w-full p-4 gap-2.5"):
-                    with ui.row().classes("w-full items-center justify-between gap-2"):
+                with ui.card().classes(
+                    "lg:col-span-7 w-full h-full min-h-0 flex flex-col flex-nowrap overflow-hidden p-3.5 gap-2"
+                ):
+                    with ui.row().classes("w-full shrink-0 items-center justify-between gap-2"):
                         with ui.row().classes("items-center gap-2"):
                             ui.icon("newspaper", size="24px").classes("text-sky-400")
                             ui.label("Recent News").classes("text-lg font-bold")
@@ -310,7 +326,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 on_click=lambda: _mark_all_past(0),
                             ).props("flat round dense color=positive")
                             with news_mark_all_btn:
-                                ui.tooltip("Mark All Past")
+                                ui.tooltip("Mark All Read")
                             sync_rss_btn = ui.button(icon="rss_feed").props(
                                 "flat round dense color=primary"
                             ).tooltip("Sync Feeds")
@@ -325,11 +341,13 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                             ).props("flat round dense color=primary"):
                                 ui.tooltip("All News")
 
-                    news_list = ui.column().classes("w-full max-h-[360px] overflow-y-auto gap-1 pr-1")
+                    news_list = ui.column().classes("w-full flex-1 min-h-0 overflow-y-auto flex-nowrap gap-1 pr-1")
 
                 # --- Press Releases Card (5/12) ---
-                with ui.card().classes("lg:col-span-5 w-full p-4 gap-2.5"):
-                    with ui.row().classes("w-full items-center justify-between gap-2 flex-nowrap"):
+                with ui.card().classes(
+                    "lg:col-span-5 w-full h-full min-h-0 flex flex-col flex-nowrap overflow-hidden p-3.5 gap-2"
+                ):
+                    with ui.row().classes("w-full shrink-0 items-center justify-between gap-2 flex-nowrap"):
                         with ui.row().classes("items-center gap-2 min-w-0 flex-nowrap"):
                             ui.icon("campaign", size="24px").classes("text-sky-400 shrink-0")
                             ui.label("Press Releases").classes("text-lg font-bold truncate")
@@ -366,7 +384,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 on_click=lambda: _mark_all_past(1),
                             ).props("flat round dense color=positive")
                             with pr_mark_all_btn:
-                                ui.tooltip("Mark All Past")
+                                ui.tooltip("Mark All Read")
                             with ui.button(
                                 icon="arrow_forward",
                                 on_click=lambda: (
@@ -378,13 +396,15 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                             ).props("flat round dense color=primary"):
                                 ui.tooltip("All Press Releases")
 
-                    pr_list = ui.column().classes("w-full max-h-[360px] overflow-y-auto gap-1 pr-1")
+                    pr_list = ui.column().classes("w-full flex-1 min-h-0 overflow-y-auto flex-nowrap gap-1 pr-1")
 
             # ---------------------------------------------------------------
-            # 3. X Feed Section (Dedicated Card, scrolls internally beyond max height)
+            # 3. X Feed Section (Always fully visible in viewport; scrolls internally)
             # ---------------------------------------------------------------
-            with ui.card().classes("w-full p-4 gap-2.5"):
-                with ui.row().classes("w-full items-center justify-between gap-2 flex-nowrap"):
+            with ui.card().classes(
+                "w-full flex-[0.85] min-h-0 flex flex-col flex-nowrap overflow-hidden p-3.5 gap-2"
+            ):
+                with ui.row().classes("w-full shrink-0 items-center justify-between gap-2 flex-nowrap"):
                     with ui.row().classes("items-center gap-2"):
                         ui.icon("alternate_email", size="24px").classes("text-sky-400")
                         ui.label("X Feed").classes("text-lg font-bold")
@@ -435,7 +455,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                         ).props("flat round dense color=primary"):
                             ui.tooltip("Open X Feed")
 
-                x_list = ui.column().classes("w-full max-h-[360px] overflow-y-auto gap-1.5 pr-1")
+                x_list = ui.column().classes("w-full flex-1 min-h-0 overflow-y-auto flex-nowrap gap-1.5 pr-1")
 
             x_skim_state: dict[str, Any] = {"posts": [], "idx": 0}
 
@@ -486,24 +506,79 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 else:
                     x_undo_btn.props(f'title="Undo: {desc}"')
 
+            row_elements_by_section: dict[int, dict[int, Any]] = {0: {}, 1: {}, 2: {}}
+
+            def _refresh_section_badges(section_primary: int) -> None:
+                if section_primary == 0:
+                    c = get_article_counts_by_triage(is_primary_source=0)
+                    news_unread_badge.set_text(str(c["inbox"]))
+                    news_toread_btn.set_text(str(c["to_read"]))
+                    news_toread_btn.set_visibility(c["to_read"] > 0)
+                    news_mark_all_btn.set_visibility(c["inbox"] > 0)
+                elif section_primary == 1:
+                    c = get_article_counts_by_triage(is_primary_source=1)
+                    pr_unread_badge.set_text(str(c["inbox"]))
+                    pr_toread_btn.set_text(str(c["to_read"]))
+                    pr_toread_btn.set_visibility(c["to_read"] > 0)
+                    pr_mark_all_btn.set_visibility(c["inbox"] > 0)
+                else:
+                    c = get_article_counts_by_triage(source_kind="x_post")
+                    x_unread_badge.set_text(str(c["inbox"]))
+                    x_toread_btn.set_text(str(c["to_read"]))
+                    x_toread_btn.set_visibility(c["to_read"] > 0)
+                    x_mark_all_btn.set_visibility(c["inbox"] > 0)
+
+            def _render_section(section_primary: int) -> None:
+                if section_primary == 0:
+                    render_news_feed()
+                elif section_primary == 1:
+                    render_pr_feed()
+                else:
+                    render_x_feed()
+
             def _record_and_update_single(article_id: int, new_status: str, is_primary: int) -> None:
                 snap = get_articles_triage_snapshot([article_id])
                 if snap:
                     undo_stack.append((f"Move item to {new_status}", is_primary, snap))
                 update_article_triage(article_id, new_status)
                 _refresh_undo_buttons()
-                render_all_feeds()
+                reader_state.mark_dirty("/x" if is_primary == 2 else "/news")
+                reader_state.notify_badges_changed()
+                sec_map = row_elements_by_section.get(is_primary, {})
+                row_el = sec_map.pop(int(article_id), None)
+                if is_primary == 2:
+                    x_skim_state["posts"] = [
+                        p for p in x_skim_state.get("posts", []) if p["id"] != int(article_id)
+                    ]
+                    if x_skim_state["idx"] >= len(x_skim_state["posts"]):
+                        x_skim_state["idx"] = max(0, len(x_skim_state["posts"]) - 1)
+                    _update_x_skim_controls()
+                if row_el is not None and sec_map:
+                    try:
+                        row_el.delete()
+                        _refresh_section_badges(is_primary)
+                        return
+                    except Exception:
+                        pass
+                _render_section(is_primary)
 
             def _undo_last_action() -> None:
                 if not undo_stack:
                     return
-                desc, _, snap = undo_stack.pop()
+                desc, section_primary, snap = undo_stack.pop()
                 restored = restore_articles_triage(snap)
                 _refresh_undo_buttons()
+                reader_state.mark_dirty("/x" if section_primary == 2 else "/news")
+                reader_state.notify_badges_changed()
                 ui.notify(f"Undid {desc} ({restored} item{'s' if restored != 1 else ''} restored).", type="info")
-                render_all_feeds()
+                _render_section(section_primary)
 
-            def _render_headline_row(art: dict[str, Any], is_primary: int) -> None:
+            def _render_headline_row(
+                art: dict[str, Any],
+                is_primary: int,
+                items: Optional[list[dict[str, Any]]] = None,
+                idx: int = 0,
+            ) -> None:
                 is_starred = bool(art.get("is_starred"))
                 row_hl = (
                     "border-l-2 border-l-amber-400 bg-amber-500/10 hover:bg-amber-500/15"
@@ -513,7 +588,8 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 with ui.row().classes(
                     f"quiet-row w-full items-center justify-between gap-2 px-2 py-1.5 rounded-lg "
                     f"{row_hl} flex-nowrap"
-                ):
+                ) as row_el:
+                    row_elements_by_section[is_primary][int(art["id"])] = row_el
                     with ui.row().classes("items-center gap-2 flex-1 min-w-0 flex-nowrap"):
                         if is_primary:
                             render_source_logo(
@@ -535,19 +611,21 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 "w-16 text-xs opacity-50 shrink-0"
                             )
 
-                        ui.label(art["title"]).classes(
-                            "text-sm font-medium truncate flex-1 cursor-pointer hover:text-sky-400"
+                        ui.label(art["title"]).props('tabindex="0" role="button"').classes(
+                            "kb-focusable text-sm font-medium truncate flex-1 cursor-pointer hover:text-sky-400"
                         ).on(
                             "click",
-                            lambda _, a=art: reader_modal.open(a, render_all_feeds),
+                            lambda _, a=art, lst=items, i=idx, p=is_primary: reader_modal.open(
+                                a, lambda sp=p: _render_section(sp), items=lst, index=i
+                            ),
                         )
 
                     with ui.row().classes("row-actions items-center gap-0.5 shrink-0"):
                         ui.button(
                             icon="star" if is_starred else "star_border",
-                            on_click=lambda aid=art["id"]: (
+                            on_click=lambda aid=art["id"], p=is_primary: (
                                 toggle_article_star(aid),
-                                render_all_feeds(),
+                                _render_section(p),
                             ),
                         ).props(
                             f'flat round dense size=md color={"amber" if is_starred else "grey-5"} '
@@ -558,7 +636,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                             on_click=lambda aid=art["id"], p=is_primary: _record_and_update_single(
                                 aid, "done", p
                             ),
-                        ).props('flat round dense size=sm color=positive title="Mark Past"')
+                        ).props('flat round dense size=sm color=positive title="Mark Read"')
                         ui.button(
                             icon="bookmark_add",
                             on_click=lambda aid=art["id"], p=is_primary: _record_and_update_single(
@@ -579,7 +657,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                             ),
                         ).props('flat round dense size=sm color=secondary title="Add Note to Intel Log"')
 
-            def render_all_feeds() -> None:
+            def render_news_feed() -> None:
                 # 1. Recent News Articles (last 24h unread + older unread indicator)
                 news_counts = get_article_counts_by_triage(is_primary_source=0)
                 total_news_unread = news_counts["inbox"]
@@ -596,6 +674,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 older_unread_news_count = max(0, total_news_unread - len(recent_24h_news))
 
                 news_list.clear()
+                row_elements_by_section[0].clear()
                 with news_list:
                     if not recent_24h_news and older_unread_news_count == 0:
                         with ui.column().classes(
@@ -606,7 +685,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 "text-sm font-medium opacity-75"
                             )
                             ui.button(
-                                "View past articles",
+                                "View read articles",
                                 icon="history",
                                 on_click=lambda: (
                                     reader_state.set_news_focus(
@@ -616,8 +695,9 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 ),
                             ).props("flat dense no-caps size=sm color=primary")
                     else:
-                        for art in recent_24h_news[:15]:
-                            _render_headline_row(art, is_primary=0)
+                        shown_news = recent_24h_news[:15]
+                        for idx_n, art in enumerate(shown_news):
+                            _render_headline_row(art, is_primary=0, items=shown_news, idx=idx_n)
                         if older_unread_news_count > 0:
                             with ui.row().classes(
                                 "w-full items-center justify-between px-2.5 py-2 mt-1 rounded-lg "
@@ -638,6 +718,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                     ),
                                 ).props("flat dense no-caps size=sm color=primary")
 
+            def render_pr_feed() -> None:
                 # 2. Press Releases (last 24h unread + older unread indicator, or compact "Nothing new")
                 pr_counts = get_article_counts_by_triage(is_primary_source=1)
                 total_pr_unread = pr_counts["inbox"]
@@ -654,6 +735,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 older_unread_pr_count = max(0, total_pr_unread - len(recent_24h_pr))
 
                 pr_list.clear()
+                row_elements_by_section[1].clear()
                 with pr_list:
                     if not recent_24h_pr and older_unread_pr_count == 0:
                         with ui.column().classes(
@@ -662,7 +744,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                         ):
                             ui.label("Nothing new").classes("text-sm font-medium opacity-75")
                             ui.button(
-                                "View past press releases",
+                                "View read press releases",
                                 icon="history",
                                 on_click=lambda: (
                                     reader_state.set_news_focus(
@@ -672,8 +754,9 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                 ),
                             ).props("flat dense no-caps size=sm color=primary")
                     else:
-                        for art in recent_24h_pr[:10]:
-                            _render_headline_row(art, is_primary=1)
+                        shown_pr = recent_24h_pr[:10]
+                        for idx_p, art in enumerate(shown_pr):
+                            _render_headline_row(art, is_primary=1, items=shown_pr, idx=idx_p)
                         if older_unread_pr_count > 0:
                             with ui.row().classes(
                                 "w-full items-center justify-between px-2.5 py-2 mt-1 rounded-lg "
@@ -694,6 +777,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                     ),
                                 ).props("flat dense no-caps size=sm color=amber")
 
+            def render_x_feed() -> None:
                 # 3. X Feed (recent unread X posts with exact time, quick-skim arrows, and direct links)
                 x_counts = get_article_counts_by_triage(source_kind="x_post")
                 total_x_unread = x_counts["inbox"]
@@ -712,6 +796,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                 _update_x_skim_controls()
 
                 x_list.clear()
+                row_elements_by_section[2].clear()
                 with x_list:
                     if not unread_x_posts:
                         accs = load_x_accounts()
@@ -741,7 +826,8 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                             )
                             with ui.column().classes(
                                 f"quiet-row w-full gap-1 px-2.5 py-2 rounded-lg {row_hl}"
-                            ):
+                            ) as x_row_el:
+                                row_elements_by_section[2][int(post["id"])] = x_row_el
                                 with ui.row().classes("w-full items-center justify-between gap-1.5 flex-nowrap"):
                                     with ui.row().classes("items-center gap-1.5 min-w-0 flex-nowrap"):
                                         ui.badge(post.get("author") or "@x", color="sky").classes(
@@ -755,7 +841,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                             icon="star" if is_starred else "star_border",
                                             on_click=lambda pid=post["id"]: (
                                                 toggle_article_star(pid),
-                                                render_all_feeds(),
+                                                render_x_feed(),
                                             ),
                                         ).props(
                                             f'flat round dense size=sm color={"amber" if is_starred else "grey-5"} '
@@ -787,14 +873,14 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                             ),
                                         ).props('flat round dense size=xs color=secondary title="Add Note"')
 
-                                ui.label(post.get("title") or "").classes(
-                                    "text-xs leading-snug line-clamp-2 cursor-pointer hover:text-sky-300"
+                                ui.label(post.get("title") or "").props('tabindex="0" role="button"').classes(
+                                    "kb-focusable text-xs leading-snug line-clamp-2 cursor-pointer hover:text-sky-300"
                                 ).on(
                                     "click",
                                     lambda _, p=post, i=idx_p, lst=unread_x_posts: (
                                         x_skim_state.update({"idx": i}),
                                         _update_x_skim_controls(),
-                                        reader_modal.open(p, render_all_feeds, items=lst, index=i),
+                                        reader_modal.open(p, render_x_feed, items=lst, index=i),
                                     ),
                                 )
 
@@ -820,6 +906,11 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                                                 on_click=lambda u=a_url: ui.navigate.to(u, new_tab=True),
                                             ).props("flat dense no-caps size=xs color=teal").classes("px-1 py-0 text-[11px]")
 
+            def render_all_feeds() -> None:
+                render_news_feed()
+                render_pr_feed()
+                render_x_feed()
+
             def _mark_all_x_read() -> None:
                 snap = mark_all_articles_triage_with_snapshot(
                     from_status="inbox", to_status="done", source_kind="x_post"
@@ -828,7 +919,9 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                     undo_stack.append((f"Mark All X Read ({len(snap)})", 2, snap))
                     _refresh_undo_buttons()
                 ui.notify(f"Marked {len(snap)} X post(s) as Read.", type="positive")
-                render_all_feeds()
+                reader_state.mark_dirty("/x")
+                reader_state.notify_badges_changed()
+                render_x_feed()
 
             async def _sync_x_dash() -> None:
                 sync_x_btn.disable()
@@ -842,7 +935,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                         )
                     else:
                         ui.notify(res.get("error") or "X sync skipped.", type="warning")
-                    render_all_feeds()
+                    render_x_feed()
                 finally:
                     sync_x_btn.enable()
 
@@ -851,10 +944,12 @@ def register_dashboard_page(register_route: bool = True) -> Any:
                     from_status="inbox", to_status="done", is_primary_source=is_primary
                 )
                 if snap:
-                    undo_stack.append((f"Mark All Past ({len(snap)})", is_primary, snap))
+                    undo_stack.append((f"Mark All Read ({len(snap)})", is_primary, snap))
                     _refresh_undo_buttons()
-                ui.notify(f"Marked {len(snap)} item(s) as Past.", type="positive")
-                render_all_feeds()
+                ui.notify(f"Marked {len(snap)} item(s) as Read.", type="positive")
+                reader_state.mark_dirty("/news")
+                reader_state.notify_badges_changed()
+                _render_section(is_primary)
 
             async def _sync_rss() -> None:
                 sync_rss_btn.disable()
@@ -875,7 +970,7 @@ def register_dashboard_page(register_route: bool = True) -> Any:
             sync_x_btn.on_click(_sync_x_dash)
 
             def _tick_launch_countdowns() -> None:
-                if not launch_cd_refs:
+                if reader_state.current_route != "/" or not launch_cd_refs:
                     return
                 for cd_lbl, net_iso, st_name, prev_bucket in list(launch_cd_refs):
                     _, new_cd, new_bucket = format_launch_timing(net_iso, st_name)
@@ -887,6 +982,13 @@ def register_dashboard_page(register_route: bool = True) -> Any:
             render_nearest_launches()
             render_all_feeds()
             ui.timer(15.0, _tick_launch_countdowns)
+
+            def _on_activate() -> None:
+                if reader_state.consume_dirty("/"):
+                    render_all_feeds()
+                _tick_launch_countdowns()
+
+            return _on_activate
 
     if register_route:
         ui.page("/")(dashboard_page)

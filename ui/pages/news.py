@@ -1,6 +1,6 @@
 """Dedicated News & Press Releases page: direct open in Reader tab + explicit Open in New Tab."""
 
-from typing import Any
+from typing import Any, Optional
 
 from nicegui import ui
 
@@ -19,9 +19,9 @@ from db.repository import (
 )
 from services.scheduler import run_rss_sync_now
 from ui.components.article_reader import (
+    ReusableArticleReaderPane,
     format_iso_date,
     format_short_date,
-    render_article_reader_content,
 )
 from ui.components.reader_state import reader_state
 from ui.components.source_badge import render_source_chip
@@ -35,22 +35,44 @@ def register_news_page(register_route: bool = True) -> Any:
         if quick_capture is None:
             quick_capture = build_layout(page_title="News & Press Releases", active_route="/news")
 
-        focus = reader_state.pop_news_focus() or {}
-        initial_primary = int(focus.get("is_primary", section))
-        initial_tab = focus.get("triage_status") or tab
-        initial_popup_id = focus.get("article_id")
-        initial_feed_id = None if feed in ("all", "", None) else int(feed)
+        focus = reader_state.pop_news_focus()
+        has_explicit_query = not (section == 0 and tab == "inbox" and feed == "all")
+        if focus is not None:
+            initial_primary = int(focus.get("is_primary", section))
+            initial_tab = focus.get("triage_status") or tab
+            initial_popup_id = focus.get("article_id")
+            initial_feed_id = None if feed in ("all", "", None) else int(feed)
+            initial_query = ""
+            initial_starred = False
+            initial_page = 0
+        elif has_explicit_query:
+            initial_primary = int(section)
+            initial_tab = tab
+            initial_popup_id = None
+            initial_feed_id = None if feed in ("all", "", None) else int(feed)
+            initial_query = ""
+            initial_starred = False
+            initial_page = 0
+        else:
+            saved = reader_state.last_news_state
+            initial_primary = int(saved.get("is_primary", 0))
+            initial_tab = str(saved.get("triage_tab") or "inbox")
+            initial_popup_id = None
+            initial_feed_id = saved.get("feed_id")
+            initial_query = str(saved.get("query") or "")
+            initial_starred = bool(saved.get("starred_only", False))
+            initial_page = int(saved.get("page", 0))
 
         state: dict[str, Any] = {
             "is_primary": initial_primary,
             "triage_tab": initial_tab,
             "feed_id": initial_feed_id,
-            "query": "",
-            "starred_only": False,
+            "query": initial_query,
+            "starred_only": initial_starred,
             "selected_ids": set(),
             "visible_ids": [],
             "popup_article_id": initial_popup_id,
-            "page": 0,
+            "page": initial_page,
             "page_size": 25,
             "total_count": 0,
         }
@@ -85,6 +107,7 @@ def register_news_page(register_route: bool = True) -> Any:
 
                         search_in = ui.input(
                             placeholder="Filter headlines…",
+                            value=initial_query,
                             on_change=lambda e: _set_query((e.value or "").strip().lower()),
                         ).props("dense outlined clearable debounce=150").classes("w-56")
                         with search_in.add_slot("prepend"):
@@ -92,16 +115,22 @@ def register_news_page(register_route: bool = True) -> Any:
 
                         starred_filter_btn = ui.button(
                             "Starred",
-                            icon="star_border",
+                            icon="star" if initial_starred else "star_border",
                             on_click=lambda: _toggle_starred_filter(),
-                        ).props("outline dense no-caps color=grey-5")
+                        ).props(
+                            "unelevated dense no-caps color=amber"
+                            if initial_starred
+                            else "outline dense no-caps color=grey-5"
+                        )
 
                         reset_filters_btn = ui.button(
                             "Reset Filters",
                             icon="filter_alt_off",
                             on_click=lambda: _reset_filters(),
                         ).props("flat dense no-caps color=grey")
-                        reset_filters_btn.set_visibility(initial_feed_id is not None)
+                        reset_filters_btn.set_visibility(
+                            bool(initial_feed_id is not None or initial_query or initial_starred)
+                        )
 
                     sync_btn = ui.button("Sync Feeds", icon="rss_feed").props(
                         "outline no-caps color=primary"
@@ -115,7 +144,7 @@ def register_news_page(register_route: bool = True) -> Any:
                 ).classes("w-full"):
                     tab_inbox = ui.tab("inbox", label="Unread (0)", icon="inbox")
                     tab_to_read = ui.tab("to_read", label="To Read (0)", icon="bookmark")
-                    tab_past = ui.tab("done", label="Past (0)", icon="history")
+                    tab_past = ui.tab("done", label="Read (0)", icon="history")
                     tab_archived = ui.tab("archived", label="Archived (0)", icon="archive")
 
                 ui.separator()
@@ -134,8 +163,8 @@ def register_news_page(register_route: bool = True) -> Any:
 
                     with ui.row().classes("items-center gap-1.5 flex-wrap"):
                         btn_bulk_past = ui.button(
-                            "Mark Past",
-                            icon="done_all",
+                            "Mark Read",
+                            icon="check",
                             on_click=lambda: _apply_bulk("done"),
                         ).props("flat dense no-caps color=positive")
                         btn_bulk_to_read = ui.button(
@@ -164,7 +193,7 @@ def register_news_page(register_route: bool = True) -> Any:
                         undo_btn.set_visibility(False)
 
                         btn_mark_all_past = ui.button(
-                            "Mark All Past",
+                            "Mark All Read",
                             icon="clear_all",
                             on_click=lambda: _mark_all_current_past(),
                         ).props("outline dense no-caps color=positive")
@@ -202,16 +231,19 @@ def register_news_page(register_route: bool = True) -> Any:
         )
         floating_popup.set_visibility(False)
         with floating_popup:
-            floating_popup_body = ui.column().classes("w-full gap-2.5")
+            floating_pane = ReusableArticleReaderPane(
+                quick_capture=quick_capture,
+                scroll_height_cls="h-[52vh]",
+            )
 
         def _close_floating_popup() -> None:
             if state.get("popup_article_id") is None:
                 return
             state["popup_article_id"] = None
             floating_popup.set_visibility(False)
-            render_articles()
 
         ui.on("close_news_popup", lambda _: _close_floating_popup())
+        ui.on("popup_ctrl_w_close", lambda _: _close_floating_popup())
         ui.add_body_html(
             """
             <script>
@@ -237,6 +269,73 @@ def register_news_page(register_route: bool = True) -> Any:
             """
         )
 
+        def _step_floating_popup(delta: int) -> None:
+            vids = state.get("visible_ids") or []
+            aid = state.get("popup_article_id")
+            if not vids or aid is None:
+                return
+            try:
+                idx = vids.index(int(aid))
+            except ValueError:
+                return
+            new_idx = idx + delta
+            if 0 <= new_idx < len(vids):
+                _open_in_floating_popup(vids[new_idx])
+
+        def _advance_popup_after_triage(
+            new_status: Optional[str] = None, precomputed_next_id: Optional[int] = None
+        ) -> None:
+            """Advance floating popup to the next visible article after Mark Read / To Read."""
+            vids = list(state.get("visible_ids") or [])
+            aid = state.get("popup_article_id")
+            if aid is None:
+                return
+            next_id: Optional[int] = precomputed_next_id
+            if next_id is None:
+                if int(aid) in vids:
+                    idx = vids.index(int(aid))
+                    remaining = [v for v in vids if v != int(aid)]
+                    if remaining:
+                        next_id = remaining[min(idx, len(remaining) - 1)]
+                elif vids:
+                    next_id = vids[0]
+            if new_status is not None:
+                update_article_triage(int(aid), new_status)
+                ui.notify(
+                    "Marked as Read." if new_status == "done" else "Moved to To Read.",
+                    type="positive" if new_status == "done" else "info",
+                )
+            state["popup_article_id"] = next_id
+            _remove_row_in_place(int(aid))
+            if next_id is not None:
+                _render_floating_popup()
+            else:
+                floating_popup.set_visibility(False)
+
+        def _on_news_triage_shortcut(e: Any) -> None:
+            if reader_state.current_route != "/news" or state.get("popup_article_id") is None:
+                return
+            args = e.args if isinstance(e.args, dict) else {}
+            action = args.get("action")
+            if action == "mark_read" and state.get("triage_tab") != "done":
+                _advance_popup_after_triage("done")
+            elif action == "to_read" and state.get("triage_tab") != "to_read":
+                _advance_popup_after_triage("to_read")
+
+        ui.on("reader_triage_shortcut", _on_news_triage_shortcut)
+
+        def _on_news_key(e: Any) -> None:
+            if reader_state.current_route != "/news" or not e.action.keydown or state.get("popup_article_id") is None:
+                return
+            if e.key in ("ArrowLeft", "ArrowUp"):
+                _step_floating_popup(-1)
+            elif e.key in ("ArrowRight", "ArrowDown"):
+                _step_floating_popup(1)
+            elif e.key == "Escape":
+                _close_floating_popup()
+
+        ui.keyboard(on_key=_on_news_key)
+
         def _render_floating_popup() -> None:
             aid = state.get("popup_article_id")
             if aid is None:
@@ -247,29 +346,41 @@ def register_news_page(register_route: bool = True) -> Any:
                 state["popup_article_id"] = None
                 floating_popup.set_visibility(False)
                 return
-            floating_popup_body.clear()
-            with floating_popup_body:
-                render_article_reader_content(
-                    art=art,
-                    quick_capture=quick_capture,
-                    on_triage_changed=lambda: (
-                        render_articles(preserve_scroll=True),
-                        _render_floating_popup(),
-                    ),
-                    show_dashboard_shortcuts=False,
-                    show_open_in_tab=False,
-                    show_expand_to_reader=True,
-                    on_close=_close_floating_popup,
-                    scroll_height_cls="h-[52vh]",
-                    full_bleed=False,
-                )
+            vids = state.get("visible_ids") or []
+            nav_pos: Optional[str] = None
+            has_prev = False
+            has_next = False
+            next_after_remove: Optional[int] = None
+            if int(aid) in vids:
+                cur_i = vids.index(int(aid))
+                if len(vids) > 1:
+                    nav_pos = f"{cur_i + 1} / {len(vids)}"
+                    has_prev = cur_i > 0
+                    has_next = cur_i < len(vids) - 1
+                    rem = [v for v in vids if v != int(aid)]
+                    next_after_remove = rem[min(cur_i, len(rem) - 1)]
+            floating_pane.update(
+                art=art,
+                on_triage_changed=lambda: render_articles(preserve_scroll=True),
+                show_dashboard_shortcuts=False,
+                show_expand_to_reader=True,
+                on_close=_close_floating_popup,
+                on_marked_read=lambda nid=next_after_remove: _advance_popup_after_triage(
+                    None, precomputed_next_id=nid
+                ),
+                on_moved_to_read=lambda nid=next_after_remove: _advance_popup_after_triage(
+                    None, precomputed_next_id=nid
+                ),
+                on_prev=(lambda: _step_floating_popup(-1)) if has_prev else None,
+                on_next=(lambda: _step_floating_popup(1)) if has_next else None,
+                nav_position=nav_pos,
+            )
             floating_popup.set_visibility(True)
 
         def _open_in_floating_popup(article_id: int) -> None:
-            """Open article in the non-blocking floating popup (replaces current popup in-place)."""
+            """Open article in the non-blocking floating popup (replaces current popup in-place, zero list rebuild)."""
             state["popup_article_id"] = int(article_id)
             _render_floating_popup()
-            render_articles(preserve_scroll=True)
 
         def _open_in_new_reader_tab(article_id: int) -> None:
             """Explicitly open article in a fullscreen internal Reader tab."""
@@ -300,15 +411,6 @@ def register_news_page(register_route: bool = True) -> Any:
             for aid, cb in row_checkboxes.items():
                 cb.set_value(aid in state["selected_ids"])
             _update_selection_ui()
-            if preserve_scroll:
-                ui.run_javascript(
-                    "(() => {"
-                    "  const y = window._newsSavedScrollY || 0;"
-                    "  const restore = () => window.scrollTo({ top: y, behavior: 'instant' });"
-                    "  requestAnimationFrame(() => requestAnimationFrame(restore));"
-                    "  setTimeout(restore, 50);"
-                    "})();"
-                )
 
         def _toggle_row(article_id: int, checked: bool) -> None:
             if checked:
@@ -324,15 +426,6 @@ def register_news_page(register_route: bool = True) -> Any:
             finally:
                 _syncing_select_all["flag"] = False
             _update_selection_ui()
-            if preserve_scroll:
-                ui.run_javascript(
-                    "(() => {"
-                    "  const y = window._newsSavedScrollY || 0;"
-                    "  const restore = () => window.scrollTo({ top: y, behavior: 'instant' });"
-                    "  requestAnimationFrame(() => requestAnimationFrame(restore));"
-                    "  setTimeout(restore, 50);"
-                    "})();"
-                )
 
         undo_stack: list[tuple[str, list[tuple[int, str]]]] = []
 
@@ -353,13 +446,59 @@ def register_news_page(register_route: bool = True) -> Any:
             ui.notify(f"Undid {desc} ({restored} item{'s' if restored != 1 else ''} restored).", type="info")
             render_articles(preserve_scroll=True)
 
+        def _refresh_tab_counts() -> None:
+            counts = get_article_counts_by_triage(is_primary_source=state["is_primary"])
+            tab_inbox._props["label"] = f"Unread ({counts['inbox']})"
+            tab_to_read._props["label"] = f"To Read ({counts['to_read']})"
+            tab_past._props["label"] = f"Read ({counts['done']})"
+            tab_archived._props["label"] = f"Archived ({counts['archived']})"
+            tab_inbox.update()
+            tab_to_read.update()
+            tab_past.update()
+            tab_archived.update()
+
+        row_elements: dict[int, Any] = {}
+
+        def _remove_row_in_place(article_id: int) -> None:
+            """Delete a single triaged row from the DOM without rebuilding the whole list."""
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
+            row_el = row_elements.pop(int(article_id), None)
+            row_checkboxes.pop(int(article_id), None)
+            state["selected_ids"].discard(int(article_id))
+            if int(article_id) in state["visible_ids"]:
+                state["visible_ids"].remove(int(article_id))
+            state["total_count"] = max(0, int(state.get("total_count", 0)) - 1)
+            if row_el is not None:
+                try:
+                    row_el.delete()
+                except Exception:
+                    render_articles(preserve_scroll=True)
+                    return
+            if not state["visible_ids"]:
+                render_articles()
+                return
+            _refresh_tab_counts()
+            _update_selection_ui()
+            ps = state["page_size"]
+            offset = state["page"] * ps
+            total = state["total_count"]
+            start_idx = offset + 1
+            end_idx = min(offset + len(state["visible_ids"]), total)
+            page_info_label.set_text(f"Showing {start_idx}–{end_idx} of {total}")
+
         def _single_triage(article_id: int, target_status: str) -> None:
             snap = get_articles_triage_snapshot([article_id])
             if snap:
                 undo_stack.append((f"Move item to {target_status}", snap))
                 _refresh_undo_btn()
             update_article_triage(article_id, target_status)
-            render_articles(preserve_scroll=True)
+            if target_status != state["triage_tab"]:
+                _remove_row_in_place(article_id)
+            else:
+                reader_state.mark_dirty("/")
+                reader_state.notify_badges_changed()
+                render_articles(preserve_scroll=True)
 
         def _toggle_star(article_id: int) -> None:
             toggle_article_star(article_id)
@@ -383,12 +522,14 @@ def register_news_page(register_route: bool = True) -> Any:
                 return
             snap = get_articles_triage_snapshot(ids)
             updated = bulk_update_article_triage(ids, target_status)
-            names = {"done": "Past", "inbox": "Unread", "to_read": "To Read", "archived": "Archived"}
+            names = {"done": "Read", "inbox": "Unread", "to_read": "To Read", "archived": "Archived"}
             label = names.get(target_status, target_status)
             if snap:
                 undo_stack.append((f"Move {len(snap)} to {label}", snap))
                 _refresh_undo_btn()
             ui.notify(f"Moved {updated} item(s) to {label}.", type="positive")
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
             render_articles(preserve_scroll=True)
 
         def _mark_all_current_past() -> None:
@@ -399,9 +540,11 @@ def register_news_page(register_route: bool = True) -> Any:
                 feed_id=state["feed_id"],
             )
             if snap:
-                undo_stack.append((f"Mark All Past ({len(snap)})", snap))
+                undo_stack.append((f"Mark All Read ({len(snap)})", snap))
                 _refresh_undo_btn()
-            ui.notify(f"Marked {len(snap)} item(s) as Past.", type="positive")
+            ui.notify(f"Marked {len(snap)} item(s) as Read.", type="positive")
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
             render_articles()
 
         def _switch_section(is_primary: int) -> None:
@@ -472,18 +615,19 @@ def register_news_page(register_route: bool = True) -> Any:
             render_articles()
 
         def render_articles(preserve_scroll: bool = False) -> None:
-            counts = get_article_counts_by_triage(is_primary_source=state["is_primary"])
-            tab_inbox._props["label"] = f"Unread ({counts['inbox']})"
-            tab_to_read._props["label"] = f"To Read ({counts['to_read']})"
-            tab_past._props["label"] = f"Past ({counts['done']})"
-            tab_archived._props["label"] = f"Archived ({counts['archived']})"
-            tab_inbox.update()
-            tab_to_read.update()
-            tab_past.update()
-            tab_archived.update()
+            reader_state.save_news_state(
+                is_primary=state["is_primary"],
+                triage_tab=state["triage_tab"],
+                feed_id=state["feed_id"],
+                query=state["query"],
+                starred_only=state["starred_only"],
+                page=state["page"],
+            )
+            _refresh_tab_counts()
 
             state["selected_ids"].clear()
             row_checkboxes.clear()
+            row_elements.clear()
             _syncing_select_all["flag"] = True
             try:
                 select_all_cb.set_value(False)
@@ -561,7 +705,8 @@ def register_news_page(register_route: bool = True) -> Any:
                         with ui.row().classes(
                             f"quiet-row w-full items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg "
                             f"border {row_cls} flex-nowrap"
-                        ):
+                        ) as art_row_el:
+                            row_elements[art["id"]] = art_row_el
                             with ui.row().classes("items-center gap-2.5 flex-1 min-w-0 flex-nowrap"):
                                 cb = ui.checkbox(
                                     value=False,
@@ -585,8 +730,8 @@ def register_news_page(register_route: bool = True) -> Any:
                                     "text-xs font-mono opacity-55 shrink-0 w-12"
                                 )
 
-                                ui.label(art["title"]).classes(
-                                    "news-article-trigger text-sm font-medium truncate flex-1 cursor-pointer hover:text-sky-400"
+                                ui.label(art["title"]).props('tabindex="0" role="button"').classes(
+                                    "kb-focusable news-article-trigger text-sm font-medium truncate flex-1 cursor-pointer hover:text-sky-400"
                                 ).on(
                                     "click",
                                     lambda _, aid=art["id"]: _open_in_floating_popup(aid),
@@ -616,7 +761,7 @@ def register_news_page(register_route: bool = True) -> Any:
                                     ui.button(
                                         icon="check_circle",
                                         on_click=lambda aid=art["id"]: _single_triage(aid, "done"),
-                                    ).props('flat round dense size=sm color=positive title="Mark Past"')
+                                    ).props('flat round dense size=sm color=positive title="Mark Read"')
 
                                 if state["triage_tab"] != "to_read":
                                     ui.button(
@@ -678,6 +823,37 @@ def register_news_page(register_route: bool = True) -> Any:
         render_articles()
         if state.get("popup_article_id") is not None:
             _render_floating_popup()
+
+        def _on_activate(section: int = 0, tab: str = "inbox", feed: str = "all") -> None:
+            focus = reader_state.pop_news_focus()
+            needs_refresh = reader_state.consume_dirty("/news")
+            if focus:
+                new_sec = int(focus.get("is_primary", 0))
+                new_tab = focus.get("triage_status", "inbox")
+                if new_sec != state["is_primary"]:
+                    state["is_primary"] = new_sec
+                    section_toggle.set_value(new_sec)
+                    source_select.options = _feed_options_for_section(new_sec)
+                    source_select.set_value("all")
+                    source_select.update()
+                    state["feed_id"] = None
+                state["triage_tab"] = new_tab
+                tabs_el.set_value(new_tab)
+                state["page"] = 0
+                needs_refresh = True
+            else:
+                # Apply explicit query-param filter changes (e.g. paper filter clicks / browser back)
+                target_fid = None if (not feed or feed == "all") else int(feed)
+                if target_fid != state["feed_id"] and (feed != "all" or state["feed_id"] is not None):
+                    state["feed_id"] = target_fid
+                    source_select.set_value("all" if target_fid is None else str(target_fid))
+                    state["page"] = 0
+                    _update_reset_btn()
+                    needs_refresh = True
+            if needs_refresh:
+                render_articles()
+
+        return _on_activate
 
     if register_route:
         ui.page("/news")(news_page)

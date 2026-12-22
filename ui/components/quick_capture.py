@@ -12,6 +12,7 @@ from db.repository import (
     list_note_files,
     update_note,
 )
+from ui.components.reader_state import reader_state
 
 
 class QuickCaptureModal:
@@ -33,7 +34,10 @@ class QuickCaptureModal:
         return opts
 
     def _build_dialog(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("w-full max-w-2xl p-5 gap-2.5"):
+        with (
+            ui.dialog().props("transition-show=none transition-hide=none") as self.dialog,
+            ui.card().classes("w-full max-w-2xl p-5 gap-2.5"),
+        ):
             with ui.row().classes("w-full items-center justify-between"):
                 self.heading = ui.label("Add Note to Intel File").classes("text-lg font-bold")
                 ui.button(icon="close", on_click=self.dialog.close).props("flat round dense")
@@ -69,6 +73,8 @@ class QuickCaptureModal:
                     icon="save",
                     on_click=self._handle_save,
                 ).props("color=primary unelevated no-caps")
+
+        ui.on("popup_ctrl_w_close", lambda _: self.dialog.close() if self.dialog.value else None)
 
     def _update_save_button_label(self) -> None:
         if self._editing_note_id is not None:
@@ -173,5 +179,6 @@ class QuickCaptureModal:
             return
 
         self.dialog.close()
+        reader_state.mark_dirty("/intel-log")
         if self.on_saved:
             self.on_saved()

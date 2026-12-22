@@ -44,18 +44,66 @@ def launch_time_bucket(net_iso: str, status_name: Optional[str] = None) -> str:
     return "later"
 
 
-def _short_tz_abbrev(dt_local: datetime) -> str:
-    """Return a clean short timezone label (e.g. GMT, UTC, EST, PST, CET)."""
-    tz_name = dt_local.tzname() or ""
-    if not tz_name:
+_WINDOWS_TZ_ABBREV: dict[str, str] = {
+    "W. Europe Standard Time": "CET",
+    "W. Europe Daylight Time": "CEST",
+    "Central Europe Standard Time": "CET",
+    "Central Europe Daylight Time": "CEST",
+    "Central European Standard Time": "CET",
+    "Central European Daylight Time": "CEST",
+    "Romance Standard Time": "CET",
+    "Romance Daylight Time": "CEST",
+    "GMT Standard Time": "GMT",
+    "GMT Daylight Time": "BST",
+    "UTC": "UTC",
+    "Coordinated Universal Time": "UTC",
+    "Eastern Standard Time": "EST",
+    "Eastern Daylight Time": "EDT",
+    "Central Standard Time": "CST",
+    "Central Daylight Time": "CDT",
+    "Mountain Standard Time": "MST",
+    "Mountain Daylight Time": "MDT",
+    "Pacific Standard Time": "PST",
+    "Pacific Daylight Time": "PDT",
+    "Tokyo Standard Time": "JST",
+    "China Standard Time": "CST",
+    "India Standard Time": "IST",
+}
+
+
+def _format_utc_offset(dt_local: datetime) -> str:
+    off = dt_local.utcoffset()
+    if off is None:
         return "UTC"
-    if len(tz_name) <= 5 and tz_name.isupper():
+    total_mins = int(off.total_seconds() // 60)
+    if total_mins == 0:
+        return "UTC+0"
+    sign = "+" if total_mins > 0 else "-"
+    hrs, mins = divmod(abs(total_mins), 60)
+    return f"UTC{sign}{hrs}:{mins:02d}" if mins else f"UTC{sign}{hrs}"
+
+
+def _short_tz_abbrev(dt_local: datetime) -> str:
+    """Return a clean short timezone label (e.g. CET, CEST, GMT, BST, EST, UTC+1)."""
+    tz_name = (dt_local.tzname() or "").strip()
+    if not tz_name:
+        return _format_utc_offset(dt_local)
+    if tz_name in _WINDOWS_TZ_ABBREV:
+        return _WINDOWS_TZ_ABBREV[tz_name]
+    if len(tz_name) <= 5 and tz_name.isalpha() and tz_name.isupper():
         return tz_name
-    words = [w for w in tz_name.split() if w]
-    if words and words[0].isupper() and len(words[0]) <= 4:
-        return words[0]
-    initials = "".join(w[0].upper() for w in words if w[0].isalpha())
-    return initials or "UTC"
+    return _format_utc_offset(dt_local)
+
+
+def get_local_timezone_display() -> tuple[str, str]:
+    """Return (short_badge_text, full_tooltip_text) for the OS system timezone."""
+    now_local = datetime.now().astimezone()
+    abbrev = _short_tz_abbrev(now_local)
+    offset = _format_utc_offset(now_local)
+    raw_name = (now_local.tzname() or "System Local Time").strip()
+    badge = abbrev if abbrev.startswith("UTC") else f"{abbrev} ({offset})"
+    tooltip = f"Times shown in your Windows/OS timezone: {raw_name} ({offset})"
+    return badge, tooltip
 
 
 def format_launch_timing(net_iso: str, status_name: Optional[str] = None) -> tuple[str, str, str]:
@@ -107,8 +155,12 @@ class LaunchDetailsModal:
     """Reusable popup dialog showing full details for a clicked launch."""
 
     def __init__(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("w-full max-w-lg p-5"):
+        with (
+            ui.dialog().props("transition-show=none transition-hide=none") as self.dialog,
+            ui.card().classes("w-full max-w-lg p-5"),
+        ):
             self._body = ui.column().classes("w-full gap-2")
+        ui.on("popup_ctrl_w_close", lambda _: self.dialog.close() if self.dialog.value else None)
 
     def open(
         self, launch: dict[str, Any], on_change: Optional[Callable[[], None]] = None

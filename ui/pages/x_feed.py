@@ -27,6 +27,7 @@ from services.x_client import (
     save_x_accounts,
 )
 from ui.components.article_reader import ArticleReaderModal, format_iso_date
+from ui.components.reader_state import reader_state
 from ui.layout import build_layout
 
 
@@ -90,7 +91,10 @@ def register_x_feed_page(register_route: bool = True) -> Any:
         # ------------------------------------------------------------------
         # Per-Account Manager Dialog (Replies & Retweets toggles per account)
         # ------------------------------------------------------------------
-        with ui.dialog() as accounts_dialog, ui.card().classes("w-full max-w-2xl p-5 gap-3"):
+        with (
+            ui.dialog().props("transition-show=none transition-hide=none") as accounts_dialog,
+            ui.card().classes("w-full max-w-2xl p-5 gap-3"),
+        ):
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("manage_accounts", size="22px").classes("text-sky-400")
@@ -316,6 +320,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
             with ui.row().classes("w-full justify-end pt-1"):
                 ui.button("Done", on_click=accounts_dialog.close).props("color=primary unelevated no-caps")
 
+        ui.on("popup_ctrl_w_close", lambda _: accounts_dialog.close() if accounts_dialog.value else None)
+
         # ------------------------------------------------------------------
         # Main Page Layout
         # ------------------------------------------------------------------
@@ -420,6 +426,20 @@ def register_x_feed_page(register_route: bool = True) -> Any:
             update_article_triage(post_id, target_status)
             state["selected_ids"].discard(post_id)
             state["last_undo"] = {"label": label, "snapshot": snap}
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
+            if target_status != state["triage"] and state["triage"] != "starred":
+                el = post_row_elements.pop(int(post_id), None)
+                if int(post_id) in current_page_ids:
+                    current_page_ids.remove(int(post_id))
+                if el is not None and current_page_ids:
+                    try:
+                        el.delete()
+                        _render_triage_tabs()
+                        _render_bulk_bar()
+                        return
+                    except Exception:
+                        pass
             render_all()
 
         def _bulk_triage_selected(target_status: str, label: str) -> None:
@@ -430,6 +450,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
             bulk_update_article_triage(ids, target_status)
             state["selected_ids"].clear()
             state["last_undo"] = {"label": f"{label} ({len(ids)})", "snapshot": snap}
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
             render_all()
 
         def _mark_all_in_tab(to_status: str, label: str) -> None:
@@ -446,6 +468,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
                 return
             state["selected_ids"].clear()
             state["last_undo"] = {"label": f"{label} ({len(snap)})", "snapshot": snap}
+            reader_state.mark_dirty("/")
+            reader_state.notify_badges_changed()
             render_all()
             ui.notify(f"{label}: {len(snap)} posts.", type="info")
 
@@ -487,7 +511,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
                 if is_starred
                 else "border-gray-700/45"
             )
-            with ui.card().classes(f"w-full p-3.5 gap-2 border {border_cls} hover:border-sky-400/50 transition-colors"):
+            with ui.card().classes(f"w-full p-3.5 gap-2 border {border_cls} hover:border-sky-400/50 transition-colors") as card_el:
+                post_row_elements[int(pid)] = card_el
                 with ui.row().classes("w-full items-start justify-between gap-2 flex-nowrap"):
                     with ui.row().classes("items-center gap-2 flex-wrap"):
                         ui.checkbox(
@@ -558,8 +583,10 @@ def register_x_feed_page(register_route: bool = True) -> Any:
                                 on_click=lambda u=post["url"]: ui.navigate.to(u, new_tab=True),
                             ).props('flat round dense size=sm color=grey-4 title="Open on X"')
 
-                ui.label(post.get("summary") or post.get("title") or "").classes(
-                    "text-sm leading-relaxed cursor-pointer hover:text-sky-300 pl-7 whitespace-pre-wrap"
+                ui.label(post.get("summary") or post.get("title") or "").props(
+                    'tabindex="0" role="button"'
+                ).classes(
+                    "kb-focusable text-sm leading-relaxed cursor-pointer hover:text-sky-300 pl-7 whitespace-pre-wrap"
                 ).on("click", lambda _, p=post, lst=all_posts, i=idx: reader_modal.open(p, render_all, items=lst, index=i))
 
                 if links:
@@ -593,7 +620,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
             hl = "bg-amber-500/10 border-l-2 border-l-amber-400" if is_starred else "hover:bg-white/5"
             with ui.row().classes(
                 f"quiet-row w-full items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg {hl} flex-nowrap"
-            ):
+            ) as row_el:
+                post_row_elements[int(pid)] = row_el
                 with ui.row().classes("items-center gap-2 flex-1 min-w-0 flex-nowrap"):
                     ui.checkbox(
                         value=is_sel,
@@ -615,8 +643,8 @@ def register_x_feed_page(register_route: bool = True) -> Any:
                     ui.label(t_short).classes(
                         "w-32 text-xs opacity-60 font-mono shrink-0"
                     ).props(f'title="{t_full}"')
-                    ui.label(post.get("title") or "").classes(
-                        "text-sm truncate flex-1 cursor-pointer hover:text-sky-300"
+                    ui.label(post.get("title") or "").props('tabindex="0" role="button"').classes(
+                        "kb-focusable text-sm truncate flex-1 cursor-pointer hover:text-sky-300"
                     ).on("click", lambda _, p=post, lst=all_posts, i=idx: reader_modal.open(p, render_all, items=lst, index=i))
 
                 with ui.row().classes("row-actions items-center gap-0.5 shrink-0"):
@@ -641,6 +669,7 @@ def register_x_feed_page(register_route: bool = True) -> Any:
                         ).props('flat round dense size=sm color=grey-4 title="Archive"')
 
         current_page_ids: list[int] = []
+        post_row_elements: dict[int, Any] = {}
 
         def _render_bulk_bar() -> None:
             bulk_bar.clear()
@@ -837,6 +866,17 @@ def register_x_feed_page(register_route: bool = True) -> Any:
 
         sync_btn.on_click(_sync_x)
         render_all()
+
+        def _on_activate(tab: str = "inbox") -> None:
+            needs_refresh = reader_state.consume_dirty("/x")
+            if tab in valid_tabs and tab != state["triage"] and tab != "inbox":
+                state["triage"] = tab
+                state["page_offset"] = 0
+                needs_refresh = True
+            if needs_refresh:
+                render_all()
+
+        return _on_activate
 
     if register_route:
         ui.page("/x")(x_feed_page)

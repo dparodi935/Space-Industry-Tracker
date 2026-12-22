@@ -33,41 +33,13 @@ def register_reader_page(register_route: bool = True) -> Any:
             render_reader()
 
         def _close_tab(article_id: int) -> None:
-            reader_state.close_tab(article_id)
+            ret_route = reader_state.close_tab(article_id)
+            if ret_route and ret_route != "/reader":
+                ui.navigate.to(ret_route)
+                return
             render_reader()
 
-        def _on_middle_close(e) -> None:
-            args = e.args if isinstance(e.args, dict) else {}
-            aid = args.get("id")
-            if aid is not None:
-                _close_tab(int(aid))
-
-        ui.on("reader_middle_close", _on_middle_close)
-        ui.add_body_html(
-            """
-            <script>
-              if (!window._readerMidClickBound) {
-                window._readerMidClickBound = true;
-                document.addEventListener('mousedown', function(e) {
-                  if (e.button !== 1) return;
-                  const tab = e.target && e.target.closest ? e.target.closest('.reader-tab-item[data-tab-id]') : null;
-                  if (tab) {
-                    e.preventDefault();
-                  }
-                }, true);
-                document.addEventListener('auxclick', function(e) {
-                  if (e.button !== 1) return;
-                  const tab = e.target && e.target.closest ? e.target.closest('.reader-tab-item[data-tab-id]') : null;
-                  if (tab) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    emitEvent('reader_middle_close', { id: Number(tab.dataset.tabId) });
-                  }
-                }, true);
-              }
-            </script>
-            """
-        )
+        reader_state.active_close_handler = _close_tab
 
         def _close_all() -> None:
             reader_state.close_all_tabs()
@@ -154,11 +126,16 @@ def register_reader_page(register_route: bool = True) -> Any:
                 (a for a in loaded_tabs if a["id"] == reader_state.active_tab_id),
                 loaded_tabs[0],
             )
+            def _on_reader_triage() -> None:
+                reader_state.mark_dirty("/", "/news", "/x")
+                reader_state.notify_badges_changed()
+                render_reader()
+
             with reader_canvas:
                 render_article_reader_content(
                     art=active_art,
                     quick_capture=quick_capture,
-                    on_triage_changed=render_reader,
+                    on_triage_changed=_on_reader_triage,
                     show_dashboard_shortcuts=False,
                     show_open_in_tab=False,
                     show_expand_to_reader=False,
@@ -167,6 +144,7 @@ def register_reader_page(register_route: bool = True) -> Any:
                 )
 
         render_reader()
+        return render_reader
 
     if register_route:
         ui.page("/open-article/{article_id}")(open_article_route)

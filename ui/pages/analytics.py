@@ -1275,7 +1275,8 @@ class _CheckboxPicker:
                     elif gloss:
                         ui.icon("help_outline", size="13px").classes("opacity-45 shrink-0")
                     if gloss:
-                        ui.tooltip(gloss).classes("max-w-xs text-xs")
+                        safe_g = gloss.replace('"', "'")
+                        cb.props(f'title="{safe_g}"')
 
             if truncated > 0:
                 step_n = min(100, truncated)
@@ -1502,8 +1503,8 @@ def register_statistics_page(register_route: bool = True) -> Any:
                                                 + (" underline decoration-dotted cursor-help" if ag_val in AGENCY_ACRONYM_GLOSSARY else "")
                                             )
                                             if ag_val in AGENCY_ACRONYM_GLOSSARY:
-                                                with ag_lbl:
-                                                    ui.tooltip(AGENCY_ACRONYM_GLOSSARY[ag_val]).classes("max-w-xs text-xs")
+                                                safe_ag = AGENCY_ACRONYM_GLOSSARY[ag_val].replace('"', "'")
+                                                ag_lbl.props(f'title="{safe_ag}"')
                                             ui.label(row.get("lv_state") or "—").classes(
                                                 "w-24 text-xs opacity-75 truncate shrink-0"
                                             )

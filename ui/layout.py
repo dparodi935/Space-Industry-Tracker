@@ -30,6 +30,18 @@ GLOBAL_STYLE_HTML = """
   body {
     line-height: 1.5;
   }
+  :focus-visible {
+    outline: 2px solid #38bdf8 !important;
+    outline-offset: 2px !important;
+    border-radius: 6px;
+  }
+  /* Snappy desktop-grade UI response (eliminate sluggish 300ms Quasar transitions) */
+  .q-btn, .q-tab, .q-item, .q-card {
+    transition-duration: 75ms !important;
+  }
+  .q-ripple {
+    display: none !important;
+  }
   .q-tab__label {
     font-size: 0.92rem;
     font-weight: 500;
@@ -69,6 +81,12 @@ GLOBAL_STYLE_HTML = """
     border-radius: 8px;
     margin: 0.75rem 0;
     display: block;
+  }
+  /* Cap hero/inline image height inside reader popups so at least the opening lines of text are always visible */
+  .article-popup-card .article-reader-md img,
+  .news-floating-popup .article-reader-md img {
+    max-height: min(210px, 26vh);
+    margin: 0.25rem 0 0.65rem 0;
   }
   .article-reader-md a {
     color: #38bdf8;
@@ -170,6 +188,21 @@ GLOBAL_STYLE_HTML = """
     pointer-events: none;
     background: linear-gradient(transparent, #1d1d1d 90%);
   }
+  .q-page:has(> .nicegui-content > .dashboard-viewport-lock),
+  .q-page:has(.spa-pane-active .dashboard-viewport-lock) {
+    height: 100vh !important;
+    min-height: 100vh !important;
+    max-height: 100vh !important;
+    overflow: hidden !important;
+  }
+  .nicegui-content:has(> .dashboard-viewport-lock),
+  .nicegui-content:has(.spa-pane-active .dashboard-viewport-lock) {
+    padding: 0 !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    overflow: hidden !important;
+    gap: 0 !important;
+  }
   body:not(.body--dark) .intel-card-fade {
     background: linear-gradient(transparent, #ffffff 90%);
   }
@@ -199,6 +232,90 @@ GLOBAL_STYLE_HTML = """
     e.preventDefault();
     el.scrollLeft += e.deltaY;
   }, { passive: false });
+  if (!window._spaceGlobalKeysBound) {
+    window._spaceGlobalKeysBound = true;
+    window.addEventListener('keydown', function(e) {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        emitEvent('sidebar_tab_cycle', { delta: e.shiftKey ? -1 : 1 });
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key >= '1' && e.key <= '9') {
+        e.preventDefault();
+        e.stopPropagation();
+        emitEvent('sidebar_tab_jump', { index: Number(e.key) - 1 });
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyW' || (e.key || '').toLowerCase() === 'w')) {
+        const tagW = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tagW !== 'input' && tagW !== 'textarea' && !(e.target && e.target.isContentEditable)) {
+          const anyDialog = document.querySelector('.q-dialog');
+          const dialogOpen = !!(anyDialog && anyDialog.getBoundingClientRect().width > 0);
+          const floatElW = document.querySelector('.news-floating-popup');
+          const floatOpenW = !!(
+            floatElW &&
+            getComputedStyle(floatElW).display !== 'none' &&
+            floatElW.getBoundingClientRect().width > 0
+          );
+          if (dialogOpen || floatOpenW) {
+            e.preventDefault();
+            e.stopPropagation();
+            emitEvent('popup_ctrl_w_close', {});
+            return;
+          }
+          if (window.location.pathname.startsWith('/reader')) {
+            e.preventDefault();
+            e.stopPropagation();
+            emitEvent('reader_ctrl_w_close', {});
+            return;
+          }
+        }
+      }
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'Enter' || e.key === ' ')) {
+        const active = document.activeElement;
+        if (active && active.classList && active.classList.contains('kb-focusable')) {
+          e.preventDefault();
+          e.stopPropagation();
+          active.click();
+          return;
+        }
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const k = (e.key || '').toLowerCase();
+      if (k !== 'd' && k !== 'a') return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || (e.target && e.target.isContentEditable)) return;
+      const modalEl = document.querySelector('.q-dialog .article-popup-card');
+      const modalOpen = !!(modalEl && modalEl.getBoundingClientRect().width > 0);
+      const floatEl = document.querySelector('.news-floating-popup');
+      const floatOpen = !!(
+        floatEl &&
+        getComputedStyle(floatEl).display !== 'none' &&
+        floatEl.getBoundingClientRect().width > 0
+      );
+      if (!modalOpen && !floatOpen) return;
+      e.preventDefault();
+      e.stopPropagation();
+      emitEvent('reader_triage_shortcut', { action: k === 'd' ? 'mark_read' : 'to_read' });
+    }, true);
+    document.addEventListener('mousedown', function(e) {
+      if (e.button !== 1) return;
+      const tab = e.target && e.target.closest ? e.target.closest('.reader-tab-item[data-tab-id]') : null;
+      if (tab) {
+        e.preventDefault();
+      }
+    }, true);
+    document.addEventListener('auxclick', function(e) {
+      if (e.button !== 1) return;
+      const tab = e.target && e.target.closest ? e.target.closest('.reader-tab-item[data-tab-id]') : null;
+      if (tab) {
+        e.preventDefault();
+        e.stopPropagation();
+        emitEvent('reader_middle_close', { id: Number(tab.dataset.tabId) });
+      }
+    }, true);
+  }
 </script>
 """
 
@@ -240,6 +357,8 @@ def build_layout(
         .classes("space-sidebar p-2.5 gap-1.5")
     )
 
+    mini_only_tooltips: list[Any] = []
+
     def _apply_mini(is_mini: bool) -> None:
         sidebar_state["mini"] = is_mini
         if is_mini:
@@ -249,6 +368,8 @@ def build_layout(
         collapse_btn.props(
             f"icon={'chevron_right' if is_mini else 'chevron_left'}"
         )
+        for tip in mini_only_tooltips:
+            tip.set_visibility(is_mini)
 
     def _toggle_sidebar_manual() -> None:
         sidebar_state["manual"] = True
@@ -312,12 +433,13 @@ def build_layout(
         )
         with qc_btn:
             ui.label("Quick Capture").classes("sidebar-label ml-1.5")
-            ui.tooltip("Quick Capture")
+            qc_tip = ui.tooltip("Quick Capture")
+            qc_tip.set_visibility(False)
+            mini_only_tooltips.append(qc_tip)
 
         ui.separator().classes("mb-1")
 
         # Navigation tabs (client-side SPA switching in spa_mode; native href fallback otherwise)
-        reader_badge = None
         dash_unread_dot = None
         nav_badges: dict[str, dict[str, Any]] = {}
         nav_buttons: dict[str, Any] = {}
@@ -347,7 +469,9 @@ def build_layout(
             nav_buttons[route] = btn
             with btn:
                 ui.label(label).classes("sidebar-label ml-2.5")
-                ui.tooltip(label)
+                nav_tip = ui.tooltip(label)
+                nav_tip.set_visibility(False)
+                mini_only_tooltips.append(nav_tip)
                 if route == "/":
                     ui.space().classes("sidebar-label")
                     dash_unread_dot = ui.element("span").classes("sidebar-label shrink-0").style(
@@ -367,13 +491,6 @@ def build_layout(
                         )
                         tr_badge.set_visibility(False)
                     nav_badges[route] = {"unread": u_badge, "to_read": tr_badge}
-                elif route == "/reader":
-                    ui.space().classes("sidebar-label")
-                    reader_badge = ui.badge(
-                        str(len(reader_state.open_tab_ids)),
-                        color="sky",
-                    ).classes("sidebar-label text-xs")
-                    reader_badge.set_visibility(len(reader_state.open_tab_ids) > 0)
 
         ui.space()
         ui.separator().classes("my-1.5")
@@ -421,10 +538,6 @@ def build_layout(
             )
             safe_tip = (info["tooltip"] or "").replace('"', "'")
             status_wrap.props(f'title="{safe_tip}"')
-            if reader_badge is not None:
-                n_tabs = len(reader_state.open_tab_ids)
-                reader_badge.set_text(str(n_tabs))
-                reader_badge.set_visibility(n_tabs > 0)
 
             try:
                 counts = get_sidebar_badge_counts()
@@ -453,8 +566,14 @@ def build_layout(
             except Exception:
                 pass
 
+        current_route_ref = {"route": active_route}
+        nav_route_order = [r for _, r, _ in NAV_ITEMS]
+        cycle_timer_ref: dict[str, Any] = {"timer": None}
+
         def set_active_route(new_route: str) -> None:
             norm = "/" if not new_route or new_route == "/" else "/" + new_route.strip("/").split("?")[0]
+            current_route_ref["route"] = norm
+            reader_state.current_route = norm
             for r_key, b in nav_buttons.items():
                 is_act = r_key == norm
                 if is_act:
@@ -463,10 +582,91 @@ def build_layout(
                 else:
                     b.props("color=grey-4", remove="color=primary")
                     b.classes(add=idle_cls, remove=active_cls)
-            _refresh_sidebar_indicators()
+
+        def _on_sidebar_tab_cycle(e: Any) -> None:
+            args = e.args if isinstance(e.args, dict) else {}
+            delta = 1 if int(args.get("delta", 1)) >= 0 else -1
+            cur = current_route_ref["route"]
+            idx = nav_route_order.index(cur) if cur in nav_route_order else 0
+            nxt = nav_route_order[(idx + delta) % len(nav_route_order)]
+            # Instant visual highlight on sidebar; debounce heavy page mount by 140ms so rapid cycling skips intermediate tabs
+            set_active_route(nxt)
+            prev_t = cycle_timer_ref.get("timer")
+            if prev_t is not None:
+                try:
+                    prev_t.cancel()
+                except Exception:
+                    pass
+
+            def _commit_nav(target: str = nxt) -> None:
+                cycle_timer_ref["timer"] = None
+                ui.navigate.to(target)
+                ui.run_javascript(
+                    "setTimeout(() => {"
+                    " const p = document.querySelector('.q-page');"
+                    " if (p) { if (!p.hasAttribute('tabindex')) p.setAttribute('tabindex', '-1'); p.focus({ preventScroll: true }); }"
+                    "}, 30);"
+                )
+
+            cycle_timer_ref["timer"] = ui.timer(0.02, _commit_nav, once=True)
+
+        def _on_sidebar_tab_jump(e: Any) -> None:
+            args = e.args if isinstance(e.args, dict) else {}
+            idx = int(args.get("index", 0))
+            if 0 <= idx < len(nav_route_order):
+                prev_t = cycle_timer_ref.get("timer")
+                if prev_t is not None:
+                    try:
+                        prev_t.cancel()
+                    except Exception:
+                        pass
+                    cycle_timer_ref["timer"] = None
+                target = nav_route_order[idx]
+                set_active_route(target)
+                ui.navigate.to(target)
+                ui.run_javascript(
+                    "setTimeout(() => {"
+                    " const p = document.querySelector('.q-page');"
+                    " if (p) { if (!p.hasAttribute('tabindex')) p.setAttribute('tabindex', '-1'); p.focus({ preventScroll: true }); }"
+                    "}, 30);"
+                )
+
+        def _on_reader_ctrl_w(_e: Any) -> None:
+            if current_route_ref["route"] != "/reader":
+                return
+            aid = reader_state.active_tab_id
+            if aid is None and reader_state.open_tab_ids:
+                aid = reader_state.open_tab_ids[-1]
+            if aid is None:
+                return
+            if callable(reader_state.active_close_handler):
+                reader_state.active_close_handler(int(aid))
+            else:
+                ret = reader_state.close_tab(int(aid))
+                if ret and ret != "/reader":
+                    ui.navigate.to(ret)
+
+        def _on_reader_mid_close(e: Any) -> None:
+            args = e.args if isinstance(e.args, dict) else {}
+            aid = args.get("id")
+            if aid is None:
+                return
+            if callable(reader_state.active_close_handler):
+                reader_state.active_close_handler(int(aid))
+            else:
+                ret = reader_state.close_tab(int(aid))
+                if ret and ret != "/reader":
+                    ui.navigate.to(ret)
+
+        ui.on("sidebar_tab_cycle", _on_sidebar_tab_cycle)
+        ui.on("sidebar_tab_jump", _on_sidebar_tab_jump)
+        ui.on("reader_ctrl_w_close", _on_reader_ctrl_w)
+        ui.on("reader_middle_close", _on_reader_mid_close)
 
         _refresh_sidebar_indicators()
-        ui.timer(4.0, _refresh_sidebar_indicators)
+        reader_state.register_badge_listener(_refresh_sidebar_indicators)
+        # Gentle 30s fallback for background sync status dot (badges update immediately via events)
+        ui.timer(30.0, _refresh_sidebar_indicators)
 
     if spa_mode:
         return quick_capture, set_active_route

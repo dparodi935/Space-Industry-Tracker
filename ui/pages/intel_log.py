@@ -6,6 +6,7 @@ from typing import Any
 from nicegui import ui
 
 from db.repository import create_note, delete_note, get_note, search_intel_log
+from ui.components.reader_state import reader_state
 from ui.layout import build_layout
 
 
@@ -59,8 +60,12 @@ def register_intel_log_page(register_route: bool = True) -> Any:
             ui.notify(f'Restored "{snap["title"]}".', type="positive")
 
         # File Viewer Popup (used when clicking a title in Cards or Table View)
-        with ui.dialog() as file_viewer_dialog, ui.card().classes("w-[90vw] max-w-4xl p-5 gap-3"):
+        with (
+            ui.dialog().props("transition-show=none transition-hide=none") as file_viewer_dialog,
+            ui.card().classes("w-[90vw] max-w-4xl p-5 gap-3"),
+        ):
             file_viewer_body = ui.column().classes("w-full gap-3")
+        ui.on("popup_ctrl_w_close", lambda _: file_viewer_dialog.close() if file_viewer_dialog.value else None)
 
         def _open_file_viewer(note_id: int) -> None:
             note = get_note(note_id)
@@ -393,6 +398,13 @@ def register_intel_log_page(register_route: bool = True) -> Any:
 
             _update_view_buttons()
             render_timeline()
+
+        def _on_activate() -> None:
+            quick_capture.set_on_saved(render_timeline)
+            if reader_state.consume_dirty("/intel-log"):
+                render_timeline()
+
+        return _on_activate
 
     if register_route:
         ui.page("/intel-log")(intel_log_page)
